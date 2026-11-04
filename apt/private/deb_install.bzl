@@ -163,6 +163,13 @@ def _fixup_executables(rctx, arch, busybox, patchelf, fix_relative_interpreter, 
                     _fixup_interpreter(rctx, patchelf, realpath, interpreter_path)
                 seen[realpath] = True
 
+def is_install_reproducible(attrs):
+    """Whether the install uses only operations that produce a reproducible sysroot."""
+
+    # These options can depend on the host architecture, embed the repository's
+    # absolute path, or run arbitrary commands.
+    return not (attrs.fix_rpath_with_patchelf or attrs.add_files or attrs.post_install_cmd)
+
 def _deb_install_impl(rctx):
     busybox = util.get_host_tool(rctx, "busybox", "bin/busybox")
     patchelf = util.get_host_tool(rctx, "patchelf", "bin/patchelf")
@@ -181,6 +188,7 @@ def _deb_install_impl(rctx):
         for package in index[rctx.attr.architecture]:
             label = Label(package)
             path = rctx.path(label)
+            rctx.watch(path)
             rctx.report_progress("Extracting data from package {}/{}".format(path.dirname.basename, path.basename))
             _extract_data_file(rctx, busybox, path)
             manifest["{}".format(label.name)] = _list_for_manifest(rctx, busybox, path)
@@ -231,6 +239,10 @@ def _deb_install_impl(rctx):
         } | rctx.attr.build_file_substitutions,
         executable = False,
     )
+
+    if hasattr(rctx, "repo_metadata"):
+        return rctx.repo_metadata(reproducible = is_install_reproducible(rctx.attr))
+    return None
 
 deb_install = repository_rule(
     implementation = _deb_install_impl,

@@ -111,6 +111,10 @@ def _deb_index_impl(rctx):
         executable = False,
     )
 
+    if hasattr(rctx, "repo_metadata"):
+        return rctx.repo_metadata(reproducible = True)
+    return None
+
 _BUILD_TMPL = """
 alias(
     name="lock",
@@ -199,8 +203,13 @@ def _extract_packages(rctx, lockf):
         data_files[arch].append("@@{}//:{}".format(rctx.name, path))
     return data_files
 
+def is_download_reproducible(packages, architecture):
+    """Whether every package downloaded for this architecture has a checksum."""
+    return all([package["sha256"] for package in packages if package["arch"] == architecture])
+
 def _deb_download_impl(rctx):
     data_files = []
+    reproducible = True
 
     # Ensure the repository gets restarted once the lockfile exists.
     rctx.watch(rctx.attr.lockfile)
@@ -220,6 +229,7 @@ def _deb_download_impl(rctx):
             )
         else:
             data_files = _extract_packages(rctx, lockf)
+            reproducible = is_download_reproducible(lockf.packages(), rctx.attr.architecture)
 
     rctx.file(
         "index.json",
@@ -231,6 +241,10 @@ def _deb_download_impl(rctx):
         _BUILD_TMPL.format(rctx.attr.index),
         executable = False,
     )
+
+    if hasattr(rctx, "repo_metadata"):
+        return rctx.repo_metadata(reproducible = reproducible)
+    return None
 
 _deb_index = repository_rule(
     implementation = _deb_index_impl,
