@@ -24,6 +24,7 @@ def _install_reproducibility_test(ctx):
         "fix_rpath_with_patchelf": False,
         "fix_relative_interpreter_with_patchelf": False,
         "fix_absolute_interpreter_with_patchelf": False,
+        "fix_shared_interpreter_with_patchelf": False,
         "add_files": {},
         "post_install_cmd": {},
     }
@@ -33,9 +34,12 @@ def _install_reproducibility_test(ctx):
     asserts.true(env, is_install_reproducible(struct(**patchelf)))
     relative = patchelf | {"fix_relative_interpreter_with_patchelf": True}
     asserts.true(env, is_install_reproducible(struct(**relative)))
+    shared_without_patchelf = plain | {"fix_shared_interpreter_with_patchelf": True}
+    asserts.true(env, is_install_reproducible(struct(**shared_without_patchelf)))
 
     for name, attrs in {
         "fix_absolute_interpreter_with_patchelf": patchelf | {"fix_absolute_interpreter_with_patchelf": True},
+        "fix_shared_interpreter_with_patchelf": patchelf | {"fix_shared_interpreter_with_patchelf": True},
         "add_files": plain | {"add_files": {"etc/config": Label("//:config")}},
         "post_install_cmd": plain | {"post_install_cmd": {"setup": ["sh", "-c", "pwd > location.txt"]}},
     }.items():
