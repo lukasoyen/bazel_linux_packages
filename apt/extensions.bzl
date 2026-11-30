@@ -53,6 +53,7 @@ def _apt_extension(module_ctx):
                     architectures = cfg.architectures,
                     components = cfg.components,
                     uri = cfg.uri,
+                    mirrors = cfg.mirrors,
                 )
 
         for tag in ("download", "ubuntu", "debian"):
@@ -131,6 +132,16 @@ SOURCE_ATTR = {
     "components": attr.string_list(
         doc = "Deb components to download the packages from (see DEB822)",
         default = ["main"],
+    ),
+    "mirrors": attr.string_list(
+        doc = """
+            Fallback URLs that serve the same files as `uri`
+
+            Package indices and packages are downloaded from `uri` first, then
+            from each mirror in order. Integrities and the lockfile still refer
+            to `uri`, so adding or removing mirrors does not change them.
+            """,
+        default = [],
     ),
 }
 
@@ -280,6 +291,21 @@ It is strogly advised to use archive URLs to ensure stability of the
 retrieved package index files to be able to re-generate the same lockfiles.
 - Ubuntu: https://snapshot.ubuntu.com/ubuntu/20250115T150000Z
 - Debian: https://snapshot.debian.org/archive/debian/20250115T150000Z
+
+Snapshot servers can be slow or unavailable at times. `mirrors` adds
+fallback URLs that serve the same files, e.g.
+```
+apt.{tag}(
+    ...
+    uri = "https://snapshot.ubuntu.com/ubuntu/20250115T150000Z",
+    mirrors = ["https://archive.ubuntu.com/ubuntu"],
+    ...
+)
+```
+Package index files from a mirror must match the integrities of the `uri`
+ones, which usually only holds for a snapshot of the same point in time.
+Packages are checked by their SHA256 and can come from any mirror that still
+serves that version.
 
 
 Multiple `{tag}()` tags are allowed but need unique names.

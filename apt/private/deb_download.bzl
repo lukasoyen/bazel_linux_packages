@@ -52,8 +52,34 @@ def _get_source(rctx, sources):
 
 def _get_input_data_with_sources(rctx):
     input_data = json.decode(rctx.attr.input_data)
-    input_data["sources"] = _get_source(rctx, rctx.attr.sources)
+
+    # Mirrors only add download locations for the same files, so they are
+    # not part of the lockfile.
+    input_data["sources"] = [
+        {key: value for (key, value) in source.items() if key != "mirrors"}
+        for source in _get_source(rctx, rctx.attr.sources)
+    ]
     return input_data
+
+def _get_mirrors(rctx):
+    mirrors = {}
+    for source in _get_source(rctx, rctx.attr.sources):
+        uri_mirrors = mirrors.setdefault(source["uri"], [])
+        for mirror in source["mirrors"]:
+            if mirror not in uri_mirrors:
+                uri_mirrors.append(mirror)
+    return mirrors
+
+def _package_urls(url, mirrors):
+    # Package URLs in the lockfile start with the `uri` of their source.
+    # Prefer the longest match in case one `uri` is a prefix of another.
+    match = ""
+    for uri in mirrors:
+        if url.startswith(uri + "/") and len(uri) > len(match):
+            match = uri
+    if not match:
+        return [url]
+    return [url] + [mirror + url[len(match):] for mirror in mirrors[match]]
 
 _INDEX_BUILD_TMPL = """
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
@@ -150,7 +176,7 @@ def _decompress_data_file(rctx, host_zstd, path):
         ))
     return output
 
-def _extract_packages(rctx, lockf):
+def _extract_packages(rctx, lockf, mirrors):
     host_zstd = util.get_host_tool(rctx, "zstd", "zstd")
     data_files = dict()
 
@@ -170,7 +196,7 @@ def _extract_packages(rctx, lockf):
         rctx.report_progress("Downloading package {}".format(package["name"]))
         archive = "{}/{}.deb".format(package_folder, package_key)
         download = rctx.download(
-            package["url"],
+            _package_urls(package["url"], mirrors),
             sha256 = package["sha256"],
             output = archive,
             block = False,
@@ -219,7 +245,7 @@ def _deb_download_impl(rctx):
                 "Lockfiles need to be recreated. Please run:\n" + lock_cmd,
             )
         else:
-            data_files = _extract_packages(rctx, lockf)
+            data_files = _extract_packages(rctx, lockf, _get_mirrors(rctx))
 
     rctx.file(
         "index.json",
@@ -268,4 +294,6 @@ deb_download = struct(
 
 DO_NOT_DEPEND_ON_THIS_TEST_ONLY = struct(
     extract_packages = _extract_packages,
+    get_input_data_with_sources = _get_input_data_with_sources,
+    get_mirrors = _get_mirrors,
 )

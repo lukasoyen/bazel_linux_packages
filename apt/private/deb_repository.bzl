@@ -3,7 +3,7 @@
 load(":util.bzl", "util")
 load(":version_constraint.bzl", "version_constraint")
 
-def _fetch_package_index(rctx, url, dist, comp, arch, integrity, check_for_failure = True):
+def _fetch_package_index(rctx, url, dist, comp, arch, integrity, check_for_failure = True, mirrors = []):
     target_triple = "{dist}/{comp}/{arch}".format(dist = dist, comp = comp, arch = arch)
 
     # See https://linux.die.net/man/1/xz , https://linux.die.net/man/1/gzip , and https://linux.die.net/man/1/bzip2
@@ -25,9 +25,11 @@ def _fetch_package_index(rctx, url, dist, comp, arch, integrity, check_for_failu
 
     for (ext, cmd) in supported_extensions.items():
         output = "{}/Packages{}".format(target_triple, ext)
-        dist_url = "{}/dists/{}/{}/binary-{}/Packages{}".format(url, dist, comp, arch, ext)
+        path = "/dists/{}/{}/binary-{}/Packages{}".format(dist, comp, arch, ext)
+        dist_url = url + path
         download = rctx.download(
-            url = dist_url,
+            # The integrity is keyed by the `uri` URL, mirrors serve the same file.
+            url = [dist_url] + [mirror + path for mirror in mirrors],
             output = output,
             integrity = integrity.get(dist_url, ""),
             allow_fail = True,
@@ -190,9 +192,18 @@ def _fetch_impl(rctx):
                 # (ie. https://mymirror.com/ubuntu//dists/noble/stable/... may return a 404
                 # on misconfigured HTTP servers)
                 uri = rctx.attr.uri.rstrip("/")
+                mirrors = [mirror.rstrip("/") for mirror in rctx.attr.mirrors]
 
                 rctx.report_progress("Fetching package index: {}/{} for {}".format(dist, comp, arch))
-                (output, updates) = _fetch_package_index(rctx, uri, dist, comp, arch, rctx.attr.integrity)
+                (output, updates) = _fetch_package_index(
+                    rctx,
+                    uri,
+                    dist,
+                    comp,
+                    arch,
+                    rctx.attr.integrity,
+                    mirrors = mirrors,
+                )
                 integrity.update(updates)
 
                 # The label is written to JSON and later read from another repo mapping context.
@@ -218,6 +229,7 @@ def _fetch_impl(rctx):
                 "architectures": rctx.attr.architectures,
                 "components": rctx.attr.components,
                 "uri": rctx.attr.uri.rstrip("/"),
+                "mirrors": [mirror.rstrip("/") for mirror in rctx.attr.mirrors],
             },
         ),
         executable = False,
@@ -239,6 +251,7 @@ FETCH_ATTR = {
     "architectures": attr.string_list(mandatory = True),
     "components": attr.string_list(mandatory = True),
     "uri": attr.string(mandatory = True),
+    "mirrors": attr.string_list(default = []),
 }
 
 _fetch = repository_rule(
