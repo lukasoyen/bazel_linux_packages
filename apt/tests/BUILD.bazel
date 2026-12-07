@@ -1,4 +1,5 @@
 load(":download_test.bzl", "download_tests")
+load(":reproducibility_test.bzl", "download_reproducibility_test", "install_reproducibility_test")
 load(":resolution_test.bzl", "resolution_tests")
 load(":version_test.bzl", "version_tests")
 
@@ -7,3 +8,7 @@ version_tests()
 resolution_tests()
 
 download_tests()
+
+download_reproducibility_test(name = "download_reproducibility")
+
+install_reproducibility_test(name = "install_reproducibility")
