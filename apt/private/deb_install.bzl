@@ -119,7 +119,15 @@ def _fixup_interpreter(rctx, patchelf, path, interpreter):
             result.stderr,
         ))
 
-def _find_interpreter(rctx, busybox, arch):
+def _find_interpreter(rctx, busybox, arch, multiarch, loader):
+    # Look up the ABI entry point, which may be a symlink to a versioned loader.
+    # Packages for merged-/usr systems can contain only the usr/lib paths.
+    if loader:
+        for directory in ("lib/" + multiarch, "usr/lib/" + multiarch, "lib64", "lib", "usr/lib64", "usr/lib"):
+            path = rctx.path(directory + "/" + loader)
+            if path.exists:
+                return str(path.realpath)
+
     candidates = _list_files(
         rctx,
         busybox,
@@ -131,7 +139,7 @@ def _find_interpreter(rctx, busybox, arch):
         return str(rctx.path(path).realpath)
     return None
 
-def _fixup_executables(rctx, arch, busybox, patchelf, fix_relative_interpreter, fix_absolute_interpreter):
+def _fixup_executables(rctx, busybox, patchelf, arch, multiarch, loader):
     rctx.report_progress("Fixing executable and libraries")
     pwd = str(rctx.path(".").realpath) + "/"
 
@@ -142,20 +150,21 @@ def _fixup_executables(rctx, arch, busybox, patchelf, fix_relative_interpreter, 
     seen = dict()
 
     interpreter_path = None
-    interpreter = _find_interpreter(rctx, busybox, arch)
+    interpreter = _find_interpreter(rctx, busybox, arch, multiarch, loader)
     if interpreter != None:
         # We don't want to rpath patch the ld*.so
         seen[interpreter.removeprefix(pwd)] = True
 
-        if fix_relative_interpreter:
+        if rctx.attr.fix_relative_interpreter_with_patchelf:
             # This is the interpreter path as it appears under Bazel's external repo layout.
             # buildifier: disable=external-path
             interpreter_path = "./external/{}/{}".format(rctx.attr.name, interpreter.removeprefix(pwd))
-        if fix_absolute_interpreter:
+        if rctx.attr.fix_absolute_interpreter_with_patchelf:
             interpreter_path = interpreter
 
     for directory in rctx.attr.patchelf_dirs:
-        for path in _list_files(rctx, busybox, directory.format(arch = arch), "-maxdepth", "1"):
+        directory = directory.format(arch = arch, multiarch = multiarch)
+        for path in _list_files(rctx, busybox, directory, "-maxdepth", "1"):
             realpath = str(rctx.path(path).realpath).removeprefix(pwd)
             if realpath not in seen and not any([realpath.endswith(e) for e in (".o", ".a")]):
                 _fixup_rpath(rctx, patchelf, realpath, lib_paths)
@@ -163,12 +172,22 @@ def _fixup_executables(rctx, arch, busybox, patchelf, fix_relative_interpreter, 
                     _fixup_interpreter(rctx, patchelf, realpath, interpreter_path)
                 seen[realpath] = True
 
+# Debian architecture -> (uname -m, Debian multiarch tuple, glibc loader soname).
+# The suffix is part of the ELF interpreter name recorded in PT_INTERP.
+# See the ld.so column in https://wiki.debian.org/ArchitectureSpecificsMemo.
+_ARCHITECTURES = {
+    "amd64": ("x86_64", "x86_64-linux-gnu", "ld-linux-x86-64.so.2"),
+    "arm64": ("aarch64", "aarch64-linux-gnu", "ld-linux-aarch64.so.1"),
+    "ppc64el": ("ppc64le", "powerpc64le-linux-gnu", "ld64.so.2"),
+}
+
 def is_install_reproducible(attrs):
     """Whether the install uses only operations that produce a reproducible sysroot."""
 
-    # These options can depend on the host architecture, embed the repository's
-    # absolute path, or run arbitrary commands.
-    return not (attrs.fix_rpath_with_patchelf or attrs.add_files or attrs.post_install_cmd)
+    # These options embed the repository's absolute path or run arbitrary
+    # commands.
+    absolute_interpreter = attrs.fix_rpath_with_patchelf and attrs.fix_absolute_interpreter_with_patchelf
+    return not (absolute_interpreter or attrs.add_files or attrs.post_install_cmd)
 
 def _deb_install_impl(rctx):
     busybox = util.get_host_tool(rctx, "busybox", "bin/busybox")
@@ -182,7 +201,8 @@ def _deb_install_impl(rctx):
                 "Misconfigured `install()`. Can not find the provided architecture {} in packages from {}".format(rctx.attr.architecture, rctx.attr.source),
             )
 
-        arch = rctx.execute([busybox, "uname", "-m"]).stdout.strip()
+        architecture = rctx.attr.architecture
+        arch, multiarch, loader = _ARCHITECTURES.get(architecture, (architecture, architecture + "-linux-gnu", None))
 
         manifest = dict()
         for package in index[rctx.attr.architecture]:
@@ -194,14 +214,7 @@ def _deb_install_impl(rctx):
             manifest["{}".format(label.name)] = _list_for_manifest(rctx, busybox, path)
 
         if rctx.attr.fix_rpath_with_patchelf:
-            _fixup_executables(
-                rctx,
-                arch,
-                busybox,
-                patchelf,
-                rctx.attr.fix_relative_interpreter_with_patchelf,
-                rctx.attr.fix_absolute_interpreter_with_patchelf,
-            )
+            _fixup_executables(rctx, busybox, patchelf, arch, multiarch, loader)
 
         for (path, label) in rctx.attr.add_files.items():
             rctx.symlink(label, path.format(arch = arch))

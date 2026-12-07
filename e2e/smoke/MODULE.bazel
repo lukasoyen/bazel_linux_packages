@@ -25,6 +25,19 @@ apt.ubuntu(
 use_repo(apt, "busybox_amd64", "busybox_arm64")
 
 apt.ubuntu(
+    name = "busybox_arch",
+    add_files = {"{arch}.txt": "//:expected_output.txt"},
+    architectures = [
+        "amd64",
+        "arm64",
+    ],
+    lockfile = "//:focal.lock.json",
+    packages = ["busybox"],
+    suites = ["focal"],
+)
+use_repo(apt, "busybox_arch_amd64", "busybox_arch_arm64")
+
+apt.ubuntu(
     name = "busybox_resolute",
     architectures = [
         "amd64",

@@ -204,11 +204,12 @@ INSTALL_ATTR = {
             Paths to inspect for executable/library files to fix with `patchelf`
 
             Note that this will not recursively inspect subdirectories.
-            "{arch}" will be replaced by the value as returned by `uname -m`).
+            "{arch}" will be replaced by `x86_64` for `amd64`, `aarch64` for `arm64`, `ppc64le` for `ppc64el`, otherwise the architecture name.
+            "{multiarch}" expands to `powerpc64le-linux-gnu` for `ppc64el` and `{arch}-linux-gnu` otherwise.
             """,
         default = [
-            "lib/{arch}-linux-gnu",
-            "usr/lib/{arch}-linux-gnu",
+            "lib/{multiarch}",
+            "usr/lib/{multiarch}",
             "usr/bin",
         ],
     ),
@@ -217,7 +218,8 @@ INSTALL_ATTR = {
             Additional paths to inspect for executable/library files to fix with `patchelf`
 
             Note that this will not recursively inspect subdirectories.
-            "{arch}" will be replaced by the value as returned by `uname -m`).
+            "{arch}" will be replaced by `x86_64` for `amd64`, `aarch64` for `arm64`, `ppc64le` for `ppc64el`, otherwise the architecture name.
+            "{multiarch}" expands to `powerpc64le-linux-gnu` for `ppc64el` and `{arch}-linux-gnu` otherwise.
             """,
         default = [],
     ),
@@ -227,7 +229,7 @@ INSTALL_ATTR = {
 
             The keys are paths into the install dir. The label may
             only refer to a single file.
-            "{arch}" in keys will be replaced by the value as returned by `uname -m`).
+            "{arch}" in keys will be replaced by `x86_64` for `amd64`, `aarch64` for `arm64`, `ppc64le` for `ppc64el`, otherwise the architecture name.
             """,
         allow_files = True,
         default = {},

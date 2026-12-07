@@ -20,16 +20,26 @@ download_reproducibility_test = unittest.make(_download_reproducibility_test)
 
 def _install_reproducibility_test(ctx):
     env = unittest.begin(ctx)
-    plain = {"fix_rpath_with_patchelf": False, "add_files": {}, "post_install_cmd": {}}
+    plain = {
+        "fix_rpath_with_patchelf": False,
+        "fix_relative_interpreter_with_patchelf": False,
+        "fix_absolute_interpreter_with_patchelf": False,
+        "add_files": {},
+        "post_install_cmd": {},
+    }
     asserts.true(env, is_install_reproducible(struct(**plain)))
 
-    for option, value in {
-        "fix_rpath_with_patchelf": True,
-        "add_files": {"etc/config": Label("//:config")},
-        "post_install_cmd": {"setup": ["sh", "-c", "pwd > location.txt"]},
+    patchelf = plain | {"fix_rpath_with_patchelf": True}
+    asserts.true(env, is_install_reproducible(struct(**patchelf)))
+    relative = patchelf | {"fix_relative_interpreter_with_patchelf": True}
+    asserts.true(env, is_install_reproducible(struct(**relative)))
+
+    for name, attrs in {
+        "fix_absolute_interpreter_with_patchelf": patchelf | {"fix_absolute_interpreter_with_patchelf": True},
+        "add_files": plain | {"add_files": {"etc/config": Label("//:config")}},
+        "post_install_cmd": plain | {"post_install_cmd": {"setup": ["sh", "-c", "pwd > location.txt"]}},
     }.items():
-        attrs = struct(**(plain | {option: value}))
-        asserts.false(env, is_install_reproducible(attrs), option)
+        asserts.false(env, is_install_reproducible(struct(**attrs)), name)
     return unittest.end(env)
 
 install_reproducibility_test = unittest.make(_install_reproducibility_test)
