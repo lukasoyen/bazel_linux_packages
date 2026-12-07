@@ -22,11 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         os: ["ubuntu-22.04"]
-        bazelversion: ["7.7.2", "8.8.2", "9.3.1", "10.0.0rc2"]
+        bazelversion: ["7.7.1", "8.x", "9.x", "10.*"]
         folder: [".", "e2e/smoke", "e2e/llvm_toolchain", "e2e/systemd", "e2e/toolchains"]
         include:
           - os: "ubuntu-22.04-arm"
+            bazelversion: "9.x"
             folder: "e2e/smoke"
+    env:
+      USE_BAZEL_VERSION: ${{ matrix.bazelversion }}
     steps:
       - uses: actions/checkout@v7
       - uses: bazel-contrib/setup-bazel@0.19.1
@@ -38,14 +41,10 @@ jobs:
             build --disk_cache=~/.cache/bazel
             test --test_output=errors
             test --test_env=XDG_CACHE_HOME
-      - name: Configure Bazel version
-        working-directory: ${{ matrix.folder }}
-        run: |
-          echo "${{ matrix.bazelversion }}" > .bazelversion
-          bazel version
       - name: Test
         working-directory: ${{ matrix.folder }}
         run: |
+          bazel version
           ldd --version
           bazel test //...
   package:
