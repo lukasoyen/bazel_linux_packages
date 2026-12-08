@@ -1,6 +1,7 @@
 "unit tests for resolution of package dependencies"
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("//apt:extensions.bzl", apt_extension = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
 load("//apt/private:deb_repository.bzl", deb_repository = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
 load("//apt/private:deb_resolver.bzl", "dependency_resolver")
 load("//apt/private:version_constraint.bzl", "version_constraint")
@@ -268,9 +269,40 @@ def _resolve_aliases(ctx):
 
 resolve_aliases_test = unittest.make(_resolve_aliases)
 
+def _resolution_facts_test(ctx):
+    env = unittest.begin(ctx)
+    reads = []
+
+    def read(_ctx):
+        reads.append(True)
+        return deb_repository.new()
+
+    def evaluate(previous, pin = "pin", transitive = True):
+        facts = {}
+        cfg = struct(architectures = ["amd64"], packages = [], lockfile = None, resolve_transitive = transitive)
+        mctx = struct(facts = previous, report_progress = lambda _: None)
+        source = struct(data = {"uri": "http://nowhere"}, fingerprint = pin, read = read)
+        apt_extension.fact_lock(mctx, cfg, {"main": source}, ["main"], facts)
+        return facts
+
+    facts = evaluate({})
+    asserts.equals(env, facts, evaluate(facts))
+    asserts.equals(env, 1, len(reads))
+    evaluate(facts, transitive = False)
+    evaluate(facts, pin = "new-pin")
+    asserts.equals(env, 3, len(reads))
+
+    explicit = struct(lockfile = Label("//:explicit.lock.json"))
+    asserts.equals(env, "", apt_extension.fact_lock(struct(), explicit, {}, [], {}))
+    return unittest.end(env)
+
+resolution_facts_test = unittest.make(_resolution_facts_test)
+
 _TEST_SUITE_PREFIX = "package_resolution/"
 
 def resolution_tests():
+    """Registers the APT package resolution tests."""
+    resolution_facts_test(name = _TEST_SUITE_PREFIX + "facts")
     parse_depends_test(name = _TEST_SUITE_PREFIX + "parse_depends")
     resolve_optionals_test(name = _TEST_SUITE_PREFIX + "resolve_optionals")
     resolve_architecture_specific_packages_test(name = _TEST_SUITE_PREFIX + "resolve_architectures_specific")

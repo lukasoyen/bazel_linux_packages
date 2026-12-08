@@ -1,15 +1,18 @@
 "repository rule for downloading and uncompressing debian archive files"
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@bazel_skylib//lib:shell.bzl", "shell")
 load("//apt/private:deb_repository.bzl", "deb_repository")
 load("//apt/private:deb_resolver.bzl", "dependency_resolver")
 load("//apt/private:lockfile.bzl", "lockfile")
 load("//apt/private:util.bzl", "util")
 load("//apt/private:version_constraint.bzl", "version_constraint")
 
-def _resolve(rctx, input_data, resolver, architectures, packages, include_transitive):
+def _resolve(rctx, input_data, repositories, include_transitive):
+    resolver = dependency_resolver.new(repositories)
+    packages = input_data["packages"]
     lockf = lockfile.empty(rctx, input_data)
-    for arch in architectures:
+    for arch in input_data["architectures"]:
         rctx.report_progress("Resolving package constraints for {}".format(arch))
         dep_constraint_set = {}
         for dep_constraint in packages:
@@ -75,35 +78,26 @@ sh_binary(
 """
 
 def _deb_index_impl(rctx):
-    workspace_relative_path = "{}{}".format(
-        "{}/".format(rctx.attr.lockfile.package) if rctx.attr.lockfile.package else "",
-        rctx.attr.lockfile.name,
-    )
+    workspace_relative_path = ""
+    if rctx.attr.lockfile:
+        workspace_relative_path = paths.join(rctx.attr.lockfile.package, rctx.attr.lockfile.name)
 
-    rctx.file(
+    rctx.template(
         "copy.sh",
-        rctx.read(rctx.attr._copy_sh_tmpl).format(
-            workspace_relative_path = workspace_relative_path,
-        ),
+        rctx.attr._copy_sh_tmpl,
+        {"{workspace_relative_path}": shell.quote(workspace_relative_path)},
         executable = True,
     )
 
-    resolver = dependency_resolver.new(
-        [
+    if rctx.attr.resolved_lock:
+        rctx.file("lock.json", rctx.attr.resolved_lock, executable = False)
+    else:
+        repositories = [
             deb_repository.new(rctx, util.get_repo_path(rctx, source, "index.json"))
             for source in rctx.attr.sources
-        ],
-    )
-
-    lockf = _resolve(
-        rctx,
-        _get_input_data_with_sources(rctx),
-        resolver,
-        rctx.attr.architectures,
-        rctx.attr.packages,
-        rctx.attr.resolve_transitive,
-    )
-    lockf.write("lock.json")
+        ]
+        lockf = _resolve(rctx, _get_input_data_with_sources(rctx), repositories, rctx.attr.resolve_transitive)
+        lockf.write("lock.json")
 
     rctx.file(
         "BUILD.bazel",
@@ -211,18 +205,20 @@ def _deb_download_impl(rctx):
     data_files = []
     reproducible = True
 
+    lock = rctx.attr.lockfile or util.get_repo_path(rctx, rctx.attr.index, "lock.json")
+
     # Ensure the repository gets restarted once the lockfile exists.
-    rctx.watch(rctx.attr.lockfile)
+    rctx.watch(lock)
 
     lock_cmd = "bazel run @{}//:lock".format(rctx.attr.install_name)
-    if not rctx.path(rctx.attr.lockfile).exists:
+    if not rctx.path(lock).exists:
         util.warning(
             rctx,
             "Lockfiles need to be created. Please run:\n" + lock_cmd,
         )
     else:
-        lockf = lockfile.from_json(rctx, rctx.read(rctx.attr.lockfile))
-        if not lockf.input_data_equals(_get_input_data_with_sources(rctx)):
+        lockf = lockfile.from_json(rctx, rctx.read(lock))
+        if rctx.attr.lockfile and not lockf.input_data_equals(_get_input_data_with_sources(rctx)):
             util.warning(
                 rctx,
                 "Lockfiles need to be recreated. Please run:\n" + lock_cmd,
@@ -251,9 +247,8 @@ _deb_index = repository_rule(
     attrs = {
         "apparent_name": attr.string(mandatory = True),
         "sources": attr.string_list(mandatory = True),
-        "architectures": attr.string_list(mandatory = True),
-        "packages": attr.string_list(mandatory = True),
-        "lockfile": attr.label(mandatory = True),
+        "lockfile": attr.label(),
+        "resolved_lock": attr.string(),
         "resolve_transitive": attr.bool(default = True),
         "input_data": attr.string(mandatory = True),
         "_copy_sh_tmpl": attr.label(
@@ -266,7 +261,7 @@ _deb_download = repository_rule(
     implementation = _deb_download_impl,
     attrs = {
         "apparent_name": attr.string(mandatory = True),
-        "lockfile": attr.label(mandatory = True),
+        "lockfile": attr.label(),
         "index": attr.string(mandatory = True),
         "architecture": attr.string(mandatory = True),
         "input_data": attr.string(mandatory = True),
@@ -276,6 +271,7 @@ _deb_download = repository_rule(
 )
 
 deb_download = struct(
+    resolve = _resolve,
     index = _deb_index,
     download = _deb_download,
 )

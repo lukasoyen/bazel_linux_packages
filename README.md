@@ -25,6 +25,15 @@ apt.ubuntu(
 use_repo(apt, "busybox")
 ```
 
+On Bazel 8.5 and newer, omit `lockfile` to store resolved package versions, URLs,
+and checksums in `MODULE.bazel.lock`. Build the package target and commit the
+updated module lockfile. Earlier Bazel versions require `lockfile`. A declared
+APT lockfile always takes precedence, including during initial generation.
+
+With `lockfile` omitted, a standalone export requires a destination, for example
+`bazel run @busybox//:lock -- focal.lock.json`. A relative export path is
+resolved from the directory where you run Bazel.
+
 See [e2e/](e2e/README.md) for end to end tests and the extension docs on BCR for more details:
 
 ## Handle Library Paths
