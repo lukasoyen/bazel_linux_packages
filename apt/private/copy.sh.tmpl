@@ -3,8 +3,26 @@
 set -o pipefail -o errexit -o nounset
 
 lock=$(realpath "$1")
-cd "$BUILD_WORKING_DIRECTORY"
+shift
+destination={workspace_relative_path}
 
-echo
-echo "Writing lockfile to {workspace_relative_path}"
-cp "$lock" "{workspace_relative_path}"
+case $# in
+    0)
+        if [[ -z "$destination" ]]; then
+            echo "Bazel manages the APT pins in MODULE.bazel.lock. To export a standalone lockfile, pass -- DESTINATION."
+            exit 0
+        fi
+        cd "$BUILD_WORKSPACE_DIRECTORY"
+        ;;
+    1)
+        destination=$1
+        cd "$BUILD_WORKING_DIRECTORY"
+        ;;
+    *)
+        echo "Expected at most one lockfile destination." >&2
+        exit 2
+        ;;
+esac
+
+echo "Writing lockfile to $destination"
+cp -- "$lock" "$destination"

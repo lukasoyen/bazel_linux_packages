@@ -72,26 +72,17 @@ def _sort_packages(packages):
     return sorted(packages, key = lambda x: x["key"])
 
 def _create(rctx, lock):
+    def as_dict():
+        return dict(version = lock.version, input_data = lock.input_data, packages = _sort_packages(lock.packages))
+
     return struct(
         has_package = lambda *args, **kwargs: _has_package(lock, *args, **kwargs),
         add_package = lambda *args, **kwargs: _add_package(lock, *args, **kwargs),
         add_package_dependency = lambda *args, **kwargs: _add_package_dependency(lock, *args, **kwargs),
         packages = lambda: lock.packages,
         input_data_equals = lambda new_input_data: lock.input_data == _sort_input_data(new_input_data),
-        write = lambda out: rctx.file(
-            out,
-            json.encode_indent(struct(
-                version = lock.version,
-                input_data = _sort_input_data(lock.input_data),
-                packages = _sort_packages(lock.packages),
-            )),
-            executable = False,
-        ),
-        as_json = lambda: json.encode_indent(struct(
-            version = lock.version,
-            input_data = _sort_input_data(lock.input_data),
-            packages = _sort_packages(lock.packages),
-        )),
+        as_dict = as_dict,
+        write = lambda out: rctx.file(out, json.encode_indent(as_dict()), executable = False),
     )
 
 def _empty(rctx, input_data):

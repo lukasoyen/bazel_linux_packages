@@ -23,11 +23,38 @@ load("//apt/private:deb_install.bzl", "deb_install")
 load("//apt/private:deb_repository.bzl", "deb_repository")
 load("//apt/private:integrities.bzl", "INTEGRITIES")
 
-def _input_data(tag):
-    values = dict()
-    for attr in ("architectures", "packages"):
-        values[attr] = getattr(tag, attr)
-    return json.encode(values)
+def _input_data(cfg):
+    return {"architectures": cfg.architectures, "packages": cfg.packages}
+
+def _fact_lock(ctx, cfg, sources, source_names, facts):
+    if cfg.lockfile:
+        return ""
+    if not hasattr(ctx, "facts"):
+        fail("APT configuration '{}' requires a lockfile because this Bazel version does not support module extension facts.".format(cfg.name))
+
+    inputs = []
+    for name in source_names:
+        if name not in sources:
+            if not name.startswith("@"):
+                fail("Unknown APT source {} in {}".format(name, cfg.name))
+            sources[name] = deb_repository.external_source(ctx, name)
+        inputs.append(sources[name])
+    input_data = dict(_input_data(cfg), sources = [source.data for source in inputs])
+
+    # Keep order: the resolver breaks ties using the first matching source.
+    # Bump the version if the resolver or the stored lock format changes.
+    key = json.encode([
+        "apt-resolution-v1",
+        input_data,
+        cfg.resolve_transitive,
+        [source.fingerprint for source in inputs],
+    ])
+    lock = facts.get(key) or ctx.facts.get(key)
+    if lock == None:
+        repositories = [source.read(ctx) for source in inputs]
+        lock = deb_download.resolve(ctx, input_data, repositories, cfg.resolve_transitive).as_dict()
+    facts[key] = lock
+    return json.encode_indent(lock)
 
 # Whenever these URLs are updated, please also update the `index_integrities()` in
 # `MODULE.bazel` and run `bazel run //:update_index_integrities`.
@@ -38,6 +65,8 @@ def _apt_extension(module_ctx):
     root_direct_deps = []
     root_direct_dev_deps = []
 
+    facts = {}
+    sources_by_name = {}
     integrity = dict(INTEGRITIES)
 
     for mod in module_ctx.modules:
@@ -46,28 +75,22 @@ def _apt_extension(module_ctx):
 
         for tag in ("source", "ubuntu", "debian"):
             for cfg in getattr(mod.tags, tag):
-                deb_repository.fetch(
-                    name = cfg.name if tag == "source" else cfg.name + "_repository",
-                    integrity = integrity,
-                    suites = cfg.suites,
-                    architectures = cfg.architectures,
-                    components = cfg.components,
-                    uri = cfg.uri,
-                )
+                name = cfg.name if tag == "source" else cfg.name + "_repository"
+                sources_by_name[name] = deb_repository.declare(name, cfg, integrity)
 
+    for mod in module_ctx.modules:
         for tag in ("download", "ubuntu", "debian"):
             for cfg in getattr(mod.tags, tag):
                 if cfg.fix_relative_interpreter_with_patchelf and cfg.fix_absolute_interpreter_with_patchelf:
                     fail("Can not set both `fix_relative_interpreter_with_patchelf = True` and `fix_absolute_interpreter_with_patchelf = True` for {}".format(cfg.name))
 
-                input_data = _input_data(cfg)
+                input_data = json.encode(_input_data(cfg))
                 sources = getattr(cfg, "sources", [cfg.name + "_repository"])
                 deb_download.index(
                     name = cfg.name + "_index",
                     apparent_name = cfg.name + "_index",
                     sources = sources,
-                    architectures = cfg.architectures,
-                    packages = cfg.packages,
+                    resolved_lock = _fact_lock(module_ctx, cfg, sources_by_name, sources, facts),
                     lockfile = cfg.lockfile,
                     resolve_transitive = cfg.resolve_transitive,
                     input_data = input_data,
@@ -117,6 +140,7 @@ def _apt_extension(module_ctx):
         reproducible = True,
         root_module_direct_deps = root_direct_deps,
         root_module_direct_dev_deps = root_direct_dev_deps,
+        **({"facts": facts} if facts else {})
     )
 
 SOURCE_ATTR = {
@@ -144,8 +168,7 @@ INSTALL_ATTR = {
         mandatory = True,
     ),
     "lockfile": attr.label(
-        doc = "The lock file to use for the index (it is fine for the file to not exist yet)",
-        mandatory = True,
+        doc = "Workspace lockfile to read or create with :lock. Required on Bazel versions without module extension facts.",
     ),
     "resolve_transitive": attr.bool(
         doc = "Whether dependencies of dependencies should be resolved and added to the lockfile.",
@@ -242,10 +265,16 @@ The packages are only extracted, no install hooks will be executed.
 In most cases you need to consider how to handle library paths. See the
 [Handle Library Paths](../README.md#handle-library-paths) for details.
 
-The `lockfile` attribute is mandatory, but does not need to exist during the
-initial setup. If the attribute is set to a non-existing file a mostly empty
-repository that only exposes the target to copy the lockfile into the
-workspace is created.
+A configured `lockfile` takes precedence. If the file is missing or stale,
+run `bazel run @<install>//:lock` to generate it.
+
+With `lockfile` omitted, Bazel 8.5 and newer store the resolved packages in
+`MODULE.bazel.lock`. Commit that file to share the pins. Earlier Bazel
+versions require `lockfile`.
+
+To export a standalone copy to a path of your choice, run
+`bazel run @<install>//:lock -- DESTINATION`. Relative destinations are
+resolved from the directory where you run Bazel.
 """
 
 SOURCE_DOC = """
@@ -340,6 +369,8 @@ debian = tag_class(
         ),
     },
 )
+
+DO_NOT_DEPEND_ON_THIS_TEST_ONLY = struct(fact_lock = _fact_lock)
 
 apt = module_extension(
     implementation = _apt_extension,
