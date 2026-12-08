@@ -44,15 +44,9 @@ This means that any usage of `@bazel_linux_packages` on your system will point t
 
 ## Releasing
 
-Releases are automated on a cron trigger.
-The new version is determined automatically from the commit history, assuming the commit messages follow conventions, using
-https://github.com/marketplace/actions/conventional-commits-versioner-action.
-If you do nothing, eventually the newest commits will be released automatically as a patch or minor release.
-This automation is defined in .github/workflows/tag.yaml.
-
-Rather than wait for the cron event, you can trigger manually. Navigate to
-https://github.com/lukasoyen/bazel_linux_packages/actions/workflows/tag.yaml
-and press the "Run workflow" button.
+Run the [Tag a Release workflow](https://github.com/lukasoyen/bazel_linux_packages/actions/workflows/tag.yaml)
+to calculate the next version from conventional commits and run CI for the new tag.
+If the tag was created but CI did not start, dispatch CI for that tag with `gh workflow run ci.yaml --ref TAG`, replacing `TAG` with the release tag.
 
 If you need control over the next release version, for example when making a release candidate for a new major,
 then: tag the repo and push the tag, for example
@@ -63,4 +57,5 @@ then: tag the repo and push the tag, for example
 % git push origin v1.0.0-rc0
 ```
 
-Then watch the automation run on GitHub actions which creates the release.
+After CI creates the GitHub release, the Publish to BCR job pushes the registry entry to the fork.
+Use the link in that job's log to open the Bazel Central Registry pull request.

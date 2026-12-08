@@ -1,8 +1,4 @@
 # Tag a new release using https://github.com/marketplace/actions/conventional-commits-versioner-action
-#
-# This is easier than having to run manual `git` operations on a local clone.
-# It also runs on a schedule so we don't leave commits unreleased indefinitely
-# (avoiding users having to ping "hey could someone cut a release").
 
 name: Tag a Release
 on:
@@ -13,6 +9,7 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
     steps:
       - uses: actions/checkout@v7
@@ -21,3 +18,10 @@ jobs:
       - name: Bump tag if necessary
         id: ccv
         uses: smlx/ccv@7318e2f25a52dcd550e75384b84983973251a1f8 # v0.10.0
+      # Tags pushed with GITHUB_TOKEN do not trigger push workflows.
+      - name: Run CI for the new release tag
+        if: steps.ccv.outputs.new-tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ccv.outputs.new-tag-version }}
+        run: gh workflow run ci.yaml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

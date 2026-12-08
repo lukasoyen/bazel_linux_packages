@@ -8,16 +8,19 @@ readonly TAG="$1"
 readonly PREFIX="${2//[\/]/-}" # in case of a merge this contains merge/XX, so replace / with -
 readonly RELEASE_NOTES="$3"
 
+# The extracted archive omits .bazelversion.
+export USE_BAZEL_VERSION="${USE_BAZEL_VERSION:-$(<.bazelversion)}"
+
 # NB: configuration for 'git archive' is in /.gitattributes
 git archive --format=tar.gz --prefix="${PREFIX}/" HEAD > "${PREFIX}.tar.gz"
 
 cat > "${RELEASE_NOTES}" << EOF
-## Using with Bazel 8.1 or greater
+## Using with Bazel 7.7.1 or greater
 
 Add to your \`MODULE.bazel\` file:
 
 \`\`\`starlark
-bazel_dep(name = "bazel_linux_packages", version = "${TAG}")
+bazel_dep(name = "bazel_linux_packages", version = "${TAG#v}")
 \`\`\`
 EOF
 
