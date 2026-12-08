@@ -2,14 +2,14 @@
 name: Publish to BCR
 on:
   # Run the publish workflow after a successful release
-  # Will be triggered from the release.yaml workflow
+  # Triggered from ci.yaml after the release artifacts are uploaded.
   workflow_call:
     inputs:
       tag_name:
         required: true
         type: string
     secrets:
-      publish_token:
+      BCR_PUBLISH_TOKEN:
         required: true
   # In case of problems, let release engineers retry by manually dispatching
   # the workflow from the GitHub UI
@@ -25,9 +25,10 @@ jobs:
     with:
       tag_name: ${{ inputs.tag_name }}
       registry_fork: lukasoyen/bazel-central-registry
+      download_default_release_artifacts: false
       open_pull_request: false
       attest: false
     permissions:
       contents: write
     secrets:
-      publish_token: ${{ secrets.publish_token || secrets.BCR_PUBLISH_TOKEN }}
+      publish_token: ${{ secrets.BCR_PUBLISH_TOKEN }}
