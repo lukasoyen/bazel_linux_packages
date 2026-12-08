@@ -37,6 +37,14 @@ def _resolve_virtual_package(state, name, version, arch, requested_packages):
             if "Priority" in package and package["Priority"] == "required":
                 return package
 
+        # Multiple versions of the same provider are not ambiguous.
+        latest = candidates[0]
+        if all([package["Package"] == latest["Package"] for package in candidates]):
+            for package in candidates[1:]:
+                if version_lib.gt(package["Version"], latest["Version"]):
+                    latest = package
+            return latest
+
         for package in candidates:
             # Chooses a candidate if it is already among the requested packages
             if package["Package"] in requested_packages:
@@ -144,9 +152,9 @@ def _resolve_all(state, name, version, arch, requested_packages, include_transit
         if key in already_recursed:
             continue
 
+        # Mark the root too, so cycles back to it cannot add it as a dependency.
+        already_recursed[key] = True
         if i != 0:
-            # Add it to the dependencies
-            already_recursed[key] = True
             dependencies.append(package)
 
         deps = []

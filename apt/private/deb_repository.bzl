@@ -87,13 +87,12 @@ def _parse_repository(state, contents, root):
             if len(split) == 2:
                 value = split[1]
 
-            if not last_key and len(pkg) == 0 and key != "Package":
-                fail("Invalid debian package index format. Expected 'Package' as first key, got '{}'".format(key))
-
             last_key = key
             pkg[key] = value
 
         if len(pkg.keys()) != 0:
+            if "Package" not in pkg:
+                fail("Invalid debian package index format. No 'Package' key found in entry: {}".format(pkg))
             pkg["Root"] = root
             _add_package(state, pkg)
             last_key = ""
@@ -118,6 +117,7 @@ def _add_package(state, package):
             # If multiple versions of a package expose the same virtual package,
             # we should only keep a single reference for the one with greater
             # version.
+            seen = False
             for (i, (provider, provided_version)) in enumerate(providers):
                 if package["Package"] == provider["Package"] and (
                     virtual["version"] == provided_version
@@ -128,9 +128,11 @@ def _add_package(state, package):
                         ">>",
                     ):
                         providers[i] = (package, virtual["version"])
+                    seen = True
+                    break
 
-                    # Return since we found the same package + version.
-                    return
+            if seen:
+                continue
 
             # Otherwise, first time encountering package.
             providers.append((package, virtual["version"]))

@@ -2,6 +2,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load("//apt:extensions.bzl", apt_extension = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
+load("//apt/private:deb_download.bzl", "deb_download")
 load("//apt/private:deb_repository.bzl", deb_repository = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
 load("//apt/private:deb_resolver.bzl", "dependency_resolver")
 load("//apt/private:version_constraint.bzl", "version_constraint")
@@ -66,6 +67,9 @@ def _parse_depends_test(ctx):
         "python3:any": [
             {"name": "python3", "version": None, "arch": ["any"]},
         ],
+        "intel-oneapi-common-vars (=2025.1.0-387)": [
+            {"name": "intel-oneapi-common-vars", "version": ("=", "2025.1.0-387"), "arch": None},
+        ],
         " | ".join([
             "gcc-i686-linux-gnu (>= 4:10.2)",
             "gcc:i386, g++-i686-linux-gnu (>= 4:10.2)",
@@ -125,6 +129,22 @@ def _make_index():
         reset = lambda: idx.reset(),
     )
 
+def _parse_package_stanza_test(ctx):
+    env = unittest.begin(ctx)
+    idx = _make_index()
+    idx.add_package(version = "1.0", package = "foo")
+
+    package = idx.resolution.resolve_package(
+        name = "foo",
+        version = None,
+        arch = _test_arch,
+        requested_packages = ["foo"],
+    )
+    asserts.equals(env, "1.0", package["Version"])
+    return unittest.end(env)
+
+parse_package_stanza_test = unittest.make(_parse_package_stanza_test)
+
 def _resolve_optionals_test(ctx):
     env = unittest.begin(ctx)
 
@@ -147,6 +167,56 @@ def _resolve_optionals_test(ctx):
     return unittest.end(env)
 
 resolve_optionals_test = unittest.make(_resolve_optionals_test)
+
+def _resolve_cycle_test(ctx):
+    env = unittest.begin(ctx)
+    idx = _make_index()
+    idx.add_package(package = "root", depends = "child")
+    idx.add_package(package = "child", depends = "root")
+
+    root, dependencies, unmet = idx.resolution.resolve_all(
+        name = "root",
+        version = None,
+        arch = _test_arch,
+        requested_packages = ["root"],
+    )
+    asserts.equals(env, "root", root["Package"])
+    asserts.equals(env, ["child"], [package["Package"] for package in dependencies])
+    asserts.equals(env, [], unmet)
+    return unittest.end(env)
+
+resolve_cycle_test = unittest.make(_resolve_cycle_test)
+
+def _lockfile_unique_dependencies_test(ctx):
+    env = unittest.begin(ctx)
+    index = deb_repository.new()
+    index.parse_repository("""\
+Package: root
+Architecture: amd64
+Version: 1
+Depends: child
+Provides: virtual-root
+Filename: root.deb
+SHA256: {}
+
+Package: child
+Architecture: amd64
+Version: 1
+Filename: child.deb
+SHA256: {}
+""".format("a" * 64, "b" * 64))
+
+    lock = deb_download.resolve(
+        struct(report_progress = lambda _: None),
+        {"architectures": [_test_arch], "packages": ["root", "virtual-root"]},
+        [index],
+        True,
+    )
+    root = [package for package in lock.as_dict()["packages"] if package["name"] == "root"][0]
+    asserts.equals(env, ["child"], [dependency["name"] for dependency in root["dependencies"]])
+    return unittest.end(env)
+
+lockfile_unique_dependencies_test = unittest.make(_lockfile_unique_dependencies_test)
 
 def _resolve_architecture_specific_packages_test(ctx):
     env = unittest.begin(ctx)
@@ -269,6 +339,45 @@ def _resolve_aliases(ctx):
 
 resolve_aliases_test = unittest.make(_resolve_aliases)
 
+def _resolve_latest_virtual_provider_test(ctx):
+    env = unittest.begin(ctx)
+    idx = _make_index()
+    idx.add_package(package = "provider", version = "1.0", provides = "virtual (= 1.0)")
+    idx.add_package(package = "provider", version = "2.0", provides = "virtual (= 2.0)")
+
+    package = idx.resolution.resolve_package(
+        name = "virtual",
+        version = None,
+        arch = _test_arch,
+        requested_packages = ["virtual"],
+    )
+    asserts.equals(env, "2.0", package["Version"] if package else None)
+    return unittest.end(env)
+
+resolve_latest_virtual_provider_test = unittest.make(_resolve_latest_virtual_provider_test)
+
+def _resolve_multiple_virtual_packages_test(ctx):
+    env = unittest.begin(ctx)
+    aliases = ["virtual-a", "virtual-b", "virtual-c"]
+
+    for versions in [("1.0", "2.0"), ("2.0", "1.0")]:
+        idx = _make_index()
+        for version in versions:
+            idx.add_package(package = "provider", version = version, provides = ", ".join(aliases))
+
+        for alias in aliases:
+            package = idx.resolution.resolve_package(
+                name = alias,
+                version = None,
+                arch = _test_arch,
+                requested_packages = [alias],
+            )
+            asserts.equals(env, "2.0", package["Version"] if package else None)
+
+    return unittest.end(env)
+
+resolve_multiple_virtual_packages_test = unittest.make(_resolve_multiple_virtual_packages_test)
+
 def _resolution_facts_test(ctx):
     env = unittest.begin(ctx)
     reads = []
@@ -304,6 +413,11 @@ def resolution_tests():
     """Registers the APT package resolution tests."""
     resolution_facts_test(name = _TEST_SUITE_PREFIX + "facts")
     parse_depends_test(name = _TEST_SUITE_PREFIX + "parse_depends")
+    parse_package_stanza_test(name = _TEST_SUITE_PREFIX + "parse_package_stanza")
+    lockfile_unique_dependencies_test(name = _TEST_SUITE_PREFIX + "lockfile_unique_dependencies")
     resolve_optionals_test(name = _TEST_SUITE_PREFIX + "resolve_optionals")
+    resolve_cycle_test(name = _TEST_SUITE_PREFIX + "resolve_cycle")
     resolve_architecture_specific_packages_test(name = _TEST_SUITE_PREFIX + "resolve_architectures_specific")
     resolve_aliases_test(name = _TEST_SUITE_PREFIX + "resolve_aliases")
+    resolve_latest_virtual_provider_test(name = _TEST_SUITE_PREFIX + "resolve_latest_virtual_provider")
+    resolve_multiple_virtual_packages_test(name = _TEST_SUITE_PREFIX + "resolve_multiple_virtual_packages")
