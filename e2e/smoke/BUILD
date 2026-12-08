@@ -40,6 +40,19 @@ build_test(
     targets = [":echo"],
 )
 
+# `{arch}` is the installed architecture, not the host's.
+diff_test(
+    name = "add_files_arch_amd64",
+    file1 = "@busybox_arch_amd64//:x86_64.txt",
+    file2 = "expected_output.txt",
+)
+
+diff_test(
+    name = "add_files_arch_arm64",
+    file1 = "@busybox_arch_arm64//:aarch64.txt",
+    file2 = "expected_output.txt",
+)
+
 # Use static BusyBox so Resolute packages can be tested on older Linux hosts.
 native_binary(
     name = "busybox_resolute",
