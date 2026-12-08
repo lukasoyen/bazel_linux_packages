@@ -2,7 +2,7 @@
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load("//apt/private:deb_download.bzl", "is_download_reproducible")
-load("//apt/private:deb_install.bzl", "is_install_reproducible")
+load("//apt/private:deb_install.bzl", "is_install_reproducible", "testing")
 
 def _download_reproducibility_test(ctx):
     env = unittest.begin(ctx)
@@ -43,3 +43,32 @@ def _install_reproducibility_test(ctx):
     return unittest.end(env)
 
 install_reproducibility_test = unittest.make(_install_reproducibility_test)
+
+def _correct_symlinks_test(ctx):
+    env = unittest.begin(ctx)
+    busybox = "/busybox"
+    commands = []
+    deleted = []
+
+    def execute(cmd):
+        commands.append(cmd)
+        stdout = ""
+        if cmd[1:3] == ["tar", "-tvf"]:
+            stdout = "\n".join([
+                "lrwxrwxrwx 0/0 0 2024-01-01 00:00 ./usr/lib/libz.so -> /lib/libz.so.1",
+                "lrwxrwxrwx 0/0 0 2024-01-01 00:00 ./usr/lib/self -> .",
+            ])
+        return struct(return_code = 0, stdout = stdout, stderr = "")
+
+    rctx = struct(execute = execute, delete = deleted.append)
+    testing.correct_symlinks(rctx, busybox, "data.tar")
+
+    # Links are made with the pinned busybox, not whatever `ln` the host has.
+    asserts.equals(env, [busybox, "ln", "-sfn", "../../lib/libz.so.1", "./usr/lib/libz.so"], commands[1])
+    asserts.equals(env, 2, len(commands))
+
+    # Removal goes through rctx.delete so it stays inside the repository.
+    asserts.equals(env, ["./usr/lib/libz.so", "./usr/lib/self"], deleted)
+    return unittest.end(env)
+
+correct_symlinks_test = unittest.make(_correct_symlinks_test)
