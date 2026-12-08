@@ -25,9 +25,15 @@ def _correct_symlinks(rctx, busybox, path):
 
                 # preferably this would be a`rctx.symlink(new_target, name)`
                 # but that normalizes `new_target`
-                rctx.execute(["ln", "-s", new_target, name])
+                link = [busybox, "ln", "-sfn", new_target, name]
+                result = rctx.execute(link)
+                if result.return_code:
+                    fail("Failed to relink {}: {} ({}, {})".format(name, " ".join(link), result.return_code, result.stderr))
             if target == "." and name != "./":
-                rctx.execute(["rm", "-f", name])
+                rctx.delete(name)
+
+# Exposed for tests only.
+testing = struct(correct_symlinks = _correct_symlinks)
 
 def _extract_data_file(rctx, busybox, path):
     cmd = [busybox, "tar", "-xf", str(path)]
