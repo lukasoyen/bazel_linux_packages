@@ -24,11 +24,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-22.04"]
+        os: ["ubuntu-24.04"]
         bazelversion: ["7.7.1", "8.x", "9.x", "10.*"]
         folder: [".", "e2e/smoke", "e2e/llvm_toolchain", "e2e/systemd", "e2e/toolchains"]
         include:
-          - os: "ubuntu-22.04-arm"
+          - os: "ubuntu-24.04-arm"
             bazelversion: "9.x"
             folder: "e2e/smoke"
     env:
