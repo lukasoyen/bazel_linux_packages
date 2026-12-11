@@ -76,3 +76,48 @@ def _correct_symlinks_test(ctx):
     return unittest.end(env)
 
 correct_symlinks_test = unittest.make(_correct_symlinks_test)
+
+def _install_data_file(compressed):
+    commands = []
+    deleted = []
+
+    def execute(cmd):
+        commands.append(cmd)
+        stdout = "./usr/\n./usr/lib/libz.so.1\n" if cmd[1:3] == ["tar", "-tf"] else ""
+        return struct(return_code = 0, stdout = stdout, stderr = "")
+
+    rctx = struct(
+        name = "install_test",
+        execute = execute,
+        delete = deleted.append,
+        path = lambda value: "/repo/" + value,
+    )
+    path = "/download/packages/zlib/data.tar" + (".zst" if compressed else "")
+    files = testing.install_data_file(rctx, "/busybox", "/zstd", path)
+    return files, commands, deleted
+
+def _install_data_file_test(ctx):
+    env = unittest.begin(ctx)
+    tar = "/download/packages/zlib/data.tar"
+    files, commands, deleted = _install_data_file(compressed = False)
+    asserts.equals(env, ["./usr/lib/libz.so.1"], files)
+    asserts.equals(env, [
+        ["/busybox", "tar", "-xf", tar],
+        ["/busybox", "tar", "-tvf", tar],
+        ["/busybox", "tar", "-tf", tar],
+    ], commands)
+    asserts.equals(env, [], deleted)
+
+    # The download repository keeps the compressed archive; the install decompresses it to a temporary file.
+    files, commands, deleted = _install_data_file(compressed = True)
+    asserts.equals(env, ["./usr/lib/libz.so.1"], files)
+    asserts.equals(env, [
+        ["/zstd", "--decompress", "--force", "-o", "/repo/.data.tar", tar + ".zst"],
+        ["/busybox", "tar", "-xf", "/repo/.data.tar"],
+        ["/busybox", "tar", "-tvf", "/repo/.data.tar"],
+        ["/busybox", "tar", "-tf", "/repo/.data.tar"],
+    ], commands)
+    asserts.equals(env, ["/repo/.data.tar"], deleted)
+    return unittest.end(env)
+
+install_data_file_test = unittest.make(_install_data_file_test)
