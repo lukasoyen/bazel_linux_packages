@@ -32,9 +32,6 @@ def _correct_symlinks(rctx, busybox, path):
             if target == "." and name != "./":
                 rctx.delete(name)
 
-# Exposed for tests only.
-testing = struct(correct_symlinks = _correct_symlinks)
-
 def _extract_data_file(rctx, busybox, path):
     cmd = [busybox, "tar", "-xf", str(path)]
     result = rctx.execute(cmd)
@@ -63,6 +60,37 @@ def _list_for_manifest(rctx, busybox, path):
         if not line.endswith("/"):
             paths.append(line)
     return paths
+
+def _decompress_data_file(rctx, zstd, path):
+    if path.endswith(".bz2"):
+        fail("{}: unsupported bzip2 compression for {}".format(rctx.name, path))
+
+    output = str(rctx.path(".data.tar"))
+    cmd = [zstd, "--decompress", "--force", "-o", output, path]
+    result = rctx.execute(cmd)
+    if result.return_code:
+        fail("Failed to decompress data file: {} ({}, {}, {})".format(
+            " ".join(cmd),
+            result.return_code,
+            result.stdout,
+            result.stderr,
+        ))
+    return output
+
+def _install_data_file(rctx, busybox, zstd, path):
+    """Extracts a package data archive into the repository and returns the files it holds."""
+    tar = path if path.endswith(".tar") else _decompress_data_file(rctx, zstd, path)
+    _extract_data_file(rctx, busybox, tar)
+    files = _list_for_manifest(rctx, busybox, tar)
+    if tar != path:
+        rctx.delete(tar)
+    return files
+
+# Exposed for tests only.
+testing = struct(
+    correct_symlinks = _correct_symlinks,
+    install_data_file = _install_data_file,
+)
 
 def _list_files(rctx, busybox, directory = ".", *args):
     if not rctx.path(directory).exists:
@@ -235,6 +263,7 @@ def is_install_reproducible(attrs):
 def _deb_install_impl(rctx):
     busybox = util.get_host_tool(rctx, "busybox", "bin/busybox")
     patchelf = util.get_host_tool(rctx, "patchelf", "bin/patchelf")
+    zstd = util.get_host_tool(rctx, "zstd", "zstd")
     index = json.decode(rctx.read(util.get_repo_path(rctx, rctx.attr.source, "index.json")))
     interpreter_path = None
 
@@ -254,8 +283,8 @@ def _deb_install_impl(rctx):
             path = rctx.path(label)
             rctx.watch(path)
             rctx.report_progress("Extracting data from package {}/{}".format(path.dirname.basename, path.basename))
-            _extract_data_file(rctx, busybox, path)
-            manifest["{}".format(label.name)] = _list_for_manifest(rctx, busybox, path)
+            data_tar = label.name.rpartition("/")[0] + "/data.tar"
+            manifest[data_tar] = _install_data_file(rctx, busybox, zstd, str(path))
 
         if rctx.attr.fix_rpath_with_patchelf:
             interpreter_path = _fixup_executables(rctx, busybox, patchelf, arch, multiarch, loader)

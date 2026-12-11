@@ -132,24 +132,7 @@ def _find_data_file(rctx, folder, package_key):
             return path
     fail("{}: unable to find data file for {}".format(rctx.name, package_key))
 
-def _decompress_data_file(rctx, host_zstd, path):
-    (output, ext) = paths.split_extension(path)
-    if ext == ".bzip2":
-        fail("{}: unsupported bzip2 compression for {}".format(rctx.name, path))
-
-    cmd = [host_zstd, "--decompress", "--force", "-o", output, path]
-    result = rctx.execute(cmd)
-    if result.return_code:
-        fail("Failed to decompress data file: {} ({}, {}, {})".format(
-            " ".join(cmd),
-            result.return_code,
-            result.stdout,
-            result.stderr,
-        ))
-    return output
-
 def _extract_packages(rctx, lockf):
-    host_zstd = util.get_host_tool(rctx, "zstd", "zstd")
     data_files = dict()
 
     package_folder = "packages"
@@ -185,8 +168,6 @@ def _extract_packages(rctx, lockf):
         rctx.delete(archive)
 
         path = _find_data_file(rctx, package_folder, package_key)
-        if not path.endswith(".tar"):
-            path = _decompress_data_file(rctx, host_zstd, path)
 
         arch = package["arch"]
         if arch not in data_files:
