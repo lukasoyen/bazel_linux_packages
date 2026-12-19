@@ -131,6 +131,7 @@ def _apt_extension(module_ctx):
                         patchelf_dirs = cfg.patchelf_dirs + cfg.extra_patchelf_dirs,
                         add_files = cfg.add_files,
                         post_install_cmd = cfg.post_install_cmd,
+                        post_install_cmd_reproducible = cfg.post_install_cmd_reproducible,
                         build_file = cfg.build_file,
                         build_file_substitutions = cfg.build_file_substitutions,
                         glob_pattern = cfg.glob_pattern,
@@ -262,6 +263,18 @@ INSTALL_ATTR = {
             The keys are the unused, the values the command to run as given to `rctx.execute()`.
             """,
         default = {},
+    ),
+    "post_install_cmd_reproducible": attr.bool(
+        doc = """
+            Whether the `post_install_cmd` commands produce the same output on every run.
+
+            An install that runs `post_install_cmd` is not cached in the repository contents
+            cache unless this is set. Set it only if the commands write the same files given
+            the same packages, whatever the path of the output base, the host or the time.
+
+            Only has an effect if `post_install_cmd` is set.
+            """,
+        default = False,
     ),
     "build_file": attr.label(
         doc = "Experimental: BUILD.bazel template for the generated install dir.",
