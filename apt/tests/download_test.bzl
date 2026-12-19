@@ -40,21 +40,16 @@ def _extract(env, packages, compressed = False):
         deleted.append(archive)
 
     def path(value):
-        if type(value) == "Label":
-            return "/zstd"
         suffix = "/data.tar.gz" if compressed else "/data.tar"
         return struct(exists = value.endswith(suffix))
 
     def execute(command):
-        if command == ["uname", "-m"]:
-            return struct(stdout = "x86_64\n")
         commands.append(command)
         return struct(return_code = 0)
 
     rctx = struct(
         name = "download_test",
         attr = struct(architecture = "amd64"),
-        os = struct(name = "linux", arch = "amd64"),
         download = download,
         extract = extract,
         delete = delete,
@@ -65,21 +60,20 @@ def _extract(env, packages, compressed = False):
     actual = deb_download.extract_packages(rctx, struct(packages = lambda: packages))
     expected_downloads = []
     expected_outputs = []
-    expected_commands = []
     expected_labels = []
     for package in selected:
         output = "packages/{}".format(lockfile.make_package_key(package["name"], package["version"], package["arch"]))
         expected_downloads.append((package["url"], package["sha256"], output + ".deb"))
         expected_outputs.append(output)
-        expected_commands.append(["/zstd", "--decompress", "--force", "-o", output + "/data.tar", output + "/data.tar.gz"])
+        data_file = output + ("/data.tar.gz" if compressed else "/data.tar")
 
         # buildifier: disable=canonical-repository
-        expected_labels.append("@@download_test//:{}/data.tar".format(output))
+        expected_labels.append("@@download_test//:{}".format(data_file))
 
     asserts.equals(env, expected_downloads, downloads)
     asserts.equals(env, expected_outputs, extracted)
     asserts.equals(env, [output + ".deb" for output in expected_outputs], deleted)
-    asserts.equals(env, expected_commands if compressed else [], commands)
+    asserts.equals(env, [], commands, "Keep data archives compressed in the download repository")
     asserts.equals(env, {"amd64": expected_labels} if selected else {}, actual)
 
 def _parallel_downloads_test(ctx):

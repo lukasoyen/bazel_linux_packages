@@ -1,5 +1,5 @@
 load(":download_test.bzl", "download_tests")
-load(":reproducibility_test.bzl", "correct_symlinks_test", "download_reproducibility_test", "install_reproducibility_test")
+load(":reproducibility_test.bzl", "correct_symlinks_test", "download_reproducibility_test", "install_data_file_test", "install_reproducibility_test")
 load(":resolution_test.bzl", "resolution_tests")
 load(":version_test.bzl", "version_tests")
 
@@ -14,3 +14,5 @@ download_reproducibility_test(name = "download_reproducibility")
 install_reproducibility_test(name = "install_reproducibility")
 
 correct_symlinks_test(name = "correct_symlinks")
+
+install_data_file_test(name = "install_data_file")
