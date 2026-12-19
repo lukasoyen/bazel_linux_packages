@@ -230,7 +230,8 @@ def is_install_reproducible(attrs):
     absolute_interpreter = attrs.fix_rpath_with_patchelf and (
         attrs.fix_absolute_interpreter_with_patchelf or attrs.fix_shared_interpreter_with_patchelf
     )
-    return not (absolute_interpreter or attrs.add_files or attrs.post_install_cmd)
+    unreproducible_cmd = attrs.post_install_cmd and not attrs.post_install_cmd_reproducible
+    return not (absolute_interpreter or attrs.add_files or unreproducible_cmd)
 
 def _deb_install_impl(rctx):
     busybox = util.get_host_tool(rctx, "busybox", "bin/busybox")
@@ -313,6 +314,7 @@ deb_install = repository_rule(
         "patchelf_dirs": attr.string_list(mandatory = True),
         "add_files": attr.string_keyed_label_dict(mandatory = True),
         "post_install_cmd": attr.string_list_dict(mandatory = True),
+        "post_install_cmd_reproducible": attr.bool(mandatory = True),
         "build_file": attr.label(mandatory = True),
         "build_file_substitutions": attr.string_dict(mandatory = True),
         "glob_pattern": attr.string_list(mandatory = True),
