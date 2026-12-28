@@ -5,6 +5,7 @@ load("//apt:extensions.bzl", apt_extension = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
 load("//apt/private:deb_download.bzl", "deb_download")
 load("//apt/private:deb_repository.bzl", deb_repository = "DO_NOT_DEPEND_ON_THIS_TEST_ONLY")
 load("//apt/private:deb_resolver.bzl", "dependency_resolver")
+load("//apt/private:lockfile.bzl", "lockfile")
 load("//apt/private:version_constraint.bzl", "version_constraint")
 
 def _parse_depends_test(ctx):
@@ -214,6 +215,17 @@ SHA256: {}
     )
     root = [package for package in lock.as_dict()["packages"] if package["name"] == "root"][0]
     asserts.equals(env, ["child"], [dependency["name"] for dependency in root["dependencies"]])
+
+    # A lockfile written before the keys were left out still reads the same.
+    content = lock.as_dict()
+    old_packages = [
+        dict(package, key = "old", dependencies = [dict(dependency, key = "old") for dependency in package["dependencies"]])
+        for package in content["packages"]
+    ]
+    for packages in (content["packages"], old_packages):
+        read = lockfile.from_json(None, json.encode(dict(content, packages = packages)))
+        asserts.true(env, read.has_package("root", "1", _test_arch))
+        asserts.equals(env, ["child", "root"], [package["name"] for package in read.packages()])
     return unittest.end(env)
 
 lockfile_unique_dependencies_test = unittest.make(_lockfile_unique_dependencies_test)
