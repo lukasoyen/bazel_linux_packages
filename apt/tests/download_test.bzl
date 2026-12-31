@@ -98,6 +98,38 @@ def _other_architecture_test(ctx):
 
 other_architecture_test = unittest.make(_other_architecture_test)
 
+def _source_data_test(ctx):
+    env = unittest.begin(ctx)
+    read = []
+
+    def path(label):
+        read.append(label.name)
+        return label
+
+    rctx = struct(
+        attr = struct(
+            name = "test_download",
+            apparent_name = "test_download",
+            input_data = json.encode({"packages": ["busybox"]}),
+            sources = ["declared", "@bazel_skylib"],
+            source_data = {"declared": json.encode({"uri": "https://declared.invalid"})},
+        ),
+        path = path,
+        read = lambda _: json.encode({"uri": "https://external.invalid"}),
+    )
+    actual = deb_download.get_input_data_with_sources(rctx)
+
+    # Only the source of another extension is read from its repository.
+    asserts.equals(env, ["source.json"], read)
+    asserts.equals(env, {
+        "packages": ["busybox"],
+        "sources": [{"uri": "https://declared.invalid"}, {"uri": "https://external.invalid"}],
+    }, actual)
+    return unittest.end(env)
+
+source_data_test = unittest.make(_source_data_test)
+
 def download_tests():
     parallel_downloads_test(name = "package_download/parallel_downloads")
     other_architecture_test(name = "package_download/other_architecture")
+    source_data_test(name = "package_download/source_data")

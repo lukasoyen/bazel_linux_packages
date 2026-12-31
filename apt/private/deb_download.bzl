@@ -48,9 +48,11 @@ def _resolve(rctx, input_data, repositories, include_transitive):
 def _get_source(rctx, sources):
     source_objs = []
     for name in sources:
-        source = util.get_repo_path(rctx, name, "source.json")
-        obj = json.decode(rctx.read(rctx.path(source)))
-        source_objs.append(obj)
+        data = rctx.attr.source_data.get(name)
+        if not data:
+            # Reading this file fetches the package indices of the source.
+            data = rctx.read(rctx.path(util.get_repo_path(rctx, name, "source.json")))
+        source_objs.append(json.decode(data))
     return source_objs
 
 def _get_input_data_with_sources(rctx):
@@ -247,6 +249,7 @@ _deb_index = repository_rule(
     attrs = {
         "apparent_name": attr.string(mandatory = True),
         "sources": attr.string_list(mandatory = True),
+        "source_data": attr.string_dict(mandatory = True),
         "lockfile": attr.label(),
         "resolved_lock": attr.string(),
         "resolve_transitive": attr.bool(default = True),
@@ -266,6 +269,7 @@ _deb_download = repository_rule(
         "architecture": attr.string(mandatory = True),
         "input_data": attr.string(mandatory = True),
         "sources": attr.string_list(mandatory = True),
+        "source_data": attr.string_dict(mandatory = True),
         "install_name": attr.string(mandatory = True),
     },
 )
@@ -278,4 +282,5 @@ deb_download = struct(
 
 DO_NOT_DEPEND_ON_THIS_TEST_ONLY = struct(
     extract_packages = _extract_packages,
+    get_input_data_with_sources = _get_input_data_with_sources,
 )

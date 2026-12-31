@@ -92,10 +92,12 @@ def _apt_extension(module_ctx):
 
                 input_data = json.encode(_input_data(cfg))
                 sources = getattr(cfg, "sources", [cfg.name + "_repository"])
+                source_data = {source: json.encode(sources_by_name[source].data) for source in sources if source in sources_by_name}
                 deb_download.index(
                     name = cfg.name + "_index",
                     apparent_name = cfg.name + "_index",
                     sources = sources,
+                    source_data = source_data,
                     resolved_lock = _fact_lock(module_ctx, cfg, sources_by_name, sources, facts),
                     lockfile = cfg.lockfile,
                     resolve_transitive = cfg.resolve_transitive,
@@ -116,6 +118,7 @@ def _apt_extension(module_ctx):
                         lockfile = cfg.lockfile,
                         input_data = input_data,
                         sources = sources,
+                        source_data = source_data,
                         install_name = name,
                     )
 
