@@ -18,7 +18,6 @@ def _add_package(lock, package, arch):
     if k in lock.fast_package_lookup:
         return
     lock.packages.append({
-        "key": k,
         "name": package["Package"],
         "version": package["Version"],
         "url": "%s/%s" % (package["Root"], package["Filename"]),
@@ -38,7 +37,6 @@ def _add_package_dependency(lock, package, dependency, arch):
     dependency_key = _package_key(dependency, arch)
     if not sets.contains(lock.fast_package_dependencies_lookup[k], dependency_key):
         lock.packages[i]["dependencies"].append(dict(
-            key = dependency_key,
             name = dependency["Package"],
             version = dependency["Version"],
         ))
@@ -72,10 +70,22 @@ def _sort_input_data(input_data):
             new_input_data[key] = input_data[key]
     return new_input_data
 
+def _locked_package_key(package):
+    return _make_package_key(package["name"], package["version"], package["arch"])
+
+def _dependency_keys(package):
+    return [
+        _make_package_key(dependency["name"], dependency["version"], package["arch"])
+        for dependency in package["dependencies"]
+    ]
+
 def _sort_packages(packages):
     for p in packages:
-        p["dependencies"] = sorted(p["dependencies"], key = lambda x: x["key"])
-    return sorted(packages, key = lambda x: x["key"])
+        p["dependencies"] = [
+            dependency
+            for _, dependency in sorted(zip(_dependency_keys(p), p["dependencies"]), key = lambda x: x[0])
+        ]
+    return sorted(packages, key = _locked_package_key)
 
 def _create(rctx, lock):
     def as_dict():
@@ -115,8 +125,9 @@ def _from_json(rctx, content):
     )
     for (i, package) in enumerate(lock.packages):
         lock.packages[i] = package
-        lock.fast_package_lookup[package["key"]] = i
-        lock.fast_package_dependencies_lookup[package["key"]] = sets.make([d["key"] for d in package["dependencies"]])
+        package_key = _locked_package_key(package)
+        lock.fast_package_lookup[package_key] = i
+        lock.fast_package_dependencies_lookup[package_key] = sets.make(_dependency_keys(package))
     return _create(rctx, lock)
 
 lockfile = struct(

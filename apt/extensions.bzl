@@ -44,7 +44,7 @@ def _fact_lock(ctx, cfg, sources, source_names, facts):
     # Keep order: the resolver breaks ties using the first matching source.
     # Bump the version if the resolver or the stored lock format changes.
     key = json.encode([
-        "apt-resolution-v1",
+        "apt-resolution-v2",
         input_data,
         cfg.resolve_transitive,
         [source.fingerprint for source in inputs],
